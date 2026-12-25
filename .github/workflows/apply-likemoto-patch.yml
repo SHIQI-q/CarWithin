@@ -1,0 +1,30 @@
+name: apply-likemoto-patch
+
+on:
+  push:
+    branches:
+      - feat/android-likemoto-gobi250
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/android-likemoto-gobi250
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o /tmp/likemoto.patch "https://aka.doubaocdn.com/s/agP1P600uT"
+          git apply --check /tmp/likemoto.patch
+          git apply /tmp/likemoto.patch
+          rm -f .github/workflows/apply-likemoto-patch.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat(android): 新增力刻 戈壁250（MotoFUN / EasyConn 5G）车型档"
+          git push origin HEAD:feat/android-likemoto-gobi250
