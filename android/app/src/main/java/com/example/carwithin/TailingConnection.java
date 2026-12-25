@@ -505,6 +505,11 @@ final class TailingConnection implements AutoCloseable {
                     }
                     continue;
                 }
+                case 0x20020, 0x20030 -> {
+                    // 力刻（MotoFUN）车机会询问手机屏幕参数，按 MotoFUN 同款 JSON 回包；其它 EasyConn TFT 保持空回包。
+                    if (!profile.likemoto()) { if (!profile.hondaTft()) continue; }
+                    else response = likemotoDisplayInfo().toString();
+                }
                 case 0x10040,0x10430,0x103b0,0x104a0,0x10630 -> {
                     if (!profile.hondaWake() && !profile.hondaTft() && !profile.rc401() && !profile.easyConnBle() && !profile.usesMtxHandshake() &&
                         !profile.qj600Rs() && !profile.travel23() && !profile.nwt150Pro2025() && !(profile.ufr150Vvl() && command == 0x10630)) continue;
@@ -613,6 +618,18 @@ final class TailingConnection implements AutoCloseable {
                 }
             }
             sendControl(socket,command+1,replyId,response);
+        }
+    }
+
+    private JSONObject likemotoDisplayInfo() {
+        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        int w = dm.widthPixels > 0 ? dm.widthPixels : profile.width();
+        int h = dm.heightPixels > 0 ? dm.heightPixels : profile.height();
+        try {
+            return new JSONObject().put("displayRotation", 0).put("width", w).put("height", h)
+                .put("enableAccessibility", false).put("enableAOAHid", true).put("mode", 2);
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);
         }
     }
 

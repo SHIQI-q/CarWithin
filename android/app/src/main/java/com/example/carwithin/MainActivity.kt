@@ -144,6 +144,7 @@ private val instrumentBrands = listOf(
         InstrumentModel.CFMOTO_800MT, InstrumentModel.CFMOTO_800MTX, InstrumentModel.CFMOTO_675SRR, InstrumentModel.CFMOTO_500SR,
         InstrumentModel.CFMOTO_450MT, InstrumentModel.CFMOTO_450NK, InstrumentModel.CFMOTO_675NK, InstrumentModel.CFMOTO_800NK_ADVANCED),
     "本田" to listOf(InstrumentModel.HONDA_NS150LA, InstrumentModel.HONDA_NS125LA, InstrumentModel.HONDA_NS150GX, InstrumentModel.HONDA_NWG150, InstrumentModel.HONDA_NWZ150, InstrumentModel.HONDA_NWF150, InstrumentModel.WUYANG_NWT150_PRO_2025),
+    "力刻" to listOf(InstrumentModel.LIKEMOTO),
     "赛科龙" to listOf(InstrumentModel.ZONGSHEN_RT150E, InstrumentModel.ZONGSHEN_RT250, InstrumentModel.ZONGSHEN_RC401),
     "贝纳利" to listOf(InstrumentModel.BENELLI_TRK, InstrumentModel.BENELLI_552X_2024,
         InstrumentModel.BENELLI_552X_2024_TEST2, InstrumentModel.BENELLI_552X_2025, InstrumentModel.BENELLI_552X_2026),
@@ -328,6 +329,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startLocalCarLife(service: ProjectionService) {
+        val live = service.state.value
+        if (live.model == InstrumentModel.LIKEMOTO && !live.connected && !live.connecting &&
+            service.connectRememberedPeer(launchWhenReady = true)) return
+        launchLocalCarLife(service)
+    }
+
+    private fun launchLocalCarLife(service: ProjectionService) {
         val host = selectedHost
         if (!service.startCarLife(withInstrument = true, canReconnect = hasWifiPermission(), host = host)) return
         service.setFullAmapPending(fullAmapEnabled)
@@ -433,6 +441,11 @@ class MainActivity : ComponentActivity() {
                 openFullAmap(service, state.width, state.height)
             }
         }
+        LaunchedEffect(service, resumed, state.pendingCarLifeStart, state.connected) {
+            if (service != null && resumed && state.pendingCarLifeStart && state.connected && !state.carLifeRunning) {
+                launchLocalCarLife(service)
+            }
+        }
         val idle = service != null && !state.carLifeRunning && !state.outputRunning && !state.connecting
         fun check(manual: Boolean) {
             if (checking || downloadingUpdate != null || loadingRelease != null) return
@@ -477,6 +490,11 @@ class MainActivity : ComponentActivity() {
                     if (service.instrumentReady(hasWifiPermission()) && resumed && page == Page.HOME) {
                         startLocalCarLife(service)
                         break
+                    }
+                    val live = service.state.value
+                    if (live.model == InstrumentModel.LIKEMOTO && !live.connected && !live.connecting &&
+                        service.rememberedPeer(live.model) != null) {
+                        service.connectRememberedPeer()
                     }
                 }
             }
@@ -1207,6 +1225,17 @@ class MainActivity : ComponentActivity() {
         if (onHome || reply != null) {
             Text(prompt, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
         }
+        if (onHome && state.model == InstrumentModel.LIKEMOTO && state.carLifeRunning &&
+            !state.connected && !state.connecting && !state.outputRunning) {
+            val peer = service.rememberedPeer(state.model)
+            if (peer != null) {
+                FilledTonalButton(onClick = {
+                    if (!service.connectRememberedPeer()) service.inspectConnections()
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text("自动连接仪表 ${peer.name()}")
+                }
+            }
+        }
         if (onHome && !state.connected && !state.connecting && !state.carLifeRunning) {
             Text(model.setup, style = MaterialTheme.typography.bodySmall)
         } else if (!state.outputRunning && state.carLifeRunning && !state.connecting) {
@@ -1396,6 +1425,16 @@ class MainActivity : ComponentActivity() {
                     service.connectRc401(address)
                 }
             } else if (!state.connected && !state.connecting && state.model.supportsPeer) {
+                if (state.model == InstrumentModel.LIKEMOTO) {
+                    val rememberedPeer = service.rememberedPeer(state.model)
+                    if (rememberedPeer != null && state.model.matchesP2p(rememberedPeer.name(), state.showAllP2pDevices)) {
+                        Setting(Icons.Outlined.Refresh, Blue, "重连 ${rememberedPeer.name()}",
+                            subtitle = "已记住 · ${rememberedPeer.mac()}") {
+                            service.connectRememberedPeer()
+                        }
+                        Rule()
+                    }
+                }
                 Setting(Icons.Outlined.Search, Blue, "扫描 P2P 仪表", onClick = ::scan)
                 val current = state.existingPeer
                 if (current != null) {
@@ -1470,7 +1509,9 @@ class MainActivity : ComponentActivity() {
             if (state.model.canProbe) {
                 var automatic by remember(state.model) { mutableStateOf(service.automatic(state.model)) }
                 Setting(Icons.Outlined.PlayArrow, Blue, "仪表应答后启动 CarLife",
-                    subtitle = "仅在首页前台生效。手动停止后，可重新打开此开关。", trailing = {
+                    subtitle = if (state.model == InstrumentModel.LIKEMOTO)
+                        "仅在首页前台生效：自动连接已记住的仪表，应答后启动 CarLife。手动停止后，可重新打开此开关。"
+                    else "仅在首页前台生效。手动停止后，可重新打开此开关。", trailing = {
                         Switch(automatic, { automatic = it; service.setAutomatic(it) })
                     })
             }
